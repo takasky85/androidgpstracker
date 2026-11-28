@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
@@ -20,6 +21,11 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -159,7 +165,10 @@ public final class SyncClient {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
-                    if (ia.getBroadcast() != null) out.add(ia.getBroadcast());
+                    if (ia.getBroadcast() != null && !out.contains(ia.getBroadcast())) out.add(ia.getBroadcast());
+                    // Some phones report no broadcast address: work it out from the netmask.
+                    InetAddress b = computedBroadcast(ia);
+                    if (b != null && !out.contains(b)) out.add(b);
                 }
             }
         } catch (IOException ignored) {
@@ -171,6 +180,21 @@ public final class SyncClient {
             // cannot happen for a literal address
         }
         return out;
+    }
+
+    static InetAddress computedBroadcast(InterfaceAddress ia) {
+        if (!(ia.getAddress() instanceof Inet4Address)) return null;
+        int prefix = ia.getNetworkPrefixLength();
+        if (prefix < 8 || prefix > 30) return null;
+        byte[] a = ia.getAddress().getAddress();
+        int ip = ((a[0] & 255) << 24) | ((a[1] & 255) << 16) | ((a[2] & 255) << 8) | (a[3] & 255);
+        int mask = -1 << (32 - prefix);
+        int bc = ip | ~mask;
+        try {
+            return InetAddress.getByAddress(new byte[]{(byte) (bc >>> 24), (byte) (bc >>> 16), (byte) (bc >>> 8), (byte) bc});
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /**
@@ -218,16 +242,91 @@ public final class SyncClient {
         return discover(broadcastAddresses(), PORT, waitMs);
     }
 
-    /** Looks for one computer at a known address (typed in by hand). */
+    /** Asks one address directly over TCP ("GET /hello"); null if nothing there answers. */
+    public static Desktop hello(String host, int port, int connectMs) {
+        try {
+            Response r = request(host, port, "GET", "/hello", new HashMap<>(), new byte[0], connectMs, 2000);
+            return r.status == 200 ? parseHere(host, r.body) : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Looks for one computer at a known address (typed in by hand). Goes straight to it, so it works
+     * even when the network search is blocked; falls back to the search for the odd network.
+     */
     public static Desktop probe(String host, int waitMs) {
+        host = host.trim();
+        if (host.isEmpty()) return null;
+        // the computer uses the next free port if the first is taken
+        for (int k = 0; k < 10; k++) {
+            Desktop d = hello(host, PORT + k, 1500);
+            if (d != null) return d;
+        }
         try {
             List<InetAddress> t = new ArrayList<>();
-            t.add(InetAddress.getByName(host.trim()));
+            t.add(InetAddress.getByName(host));
             List<Desktop> d = discover(t, PORT, waitMs);
             return d.isEmpty() ? null : d.get(0);
         } catch (IOException e) {
             return null;
         }
+    }
+
+    /** The /24 neighbourhoods of this device's WiFi addresses, as lists of addresses to try. */
+    static List<String> neighbours() {
+        List<String> out = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof Inet4Address)) continue;
+                    byte[] a = ia.getAddress().getAddress();
+                    if (a[0] == 127 || (a[0] & 255) == 169) continue;
+                    for (int h = 1; h < 255; h++) {
+                        if (h == (a[3] & 255)) continue;
+                        String ip = (a[0] & 255) + "." + (a[1] & 255) + "." + (a[2] & 255) + "." + h;
+                        if (!out.contains(ip)) out.add(ip);
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+            // nothing to scan
+        }
+        return out;
+    }
+
+    /**
+     * Second way to look: ask every address on the local network directly over TCP. Slower than
+     * the broadcast, but it needs nothing from the router.
+     */
+    public static List<Desktop> scan(int waitMs) {
+        return scan(neighbours(), PORT, waitMs);
+    }
+
+    public static List<Desktop> scan(List<String> hosts, int port, int waitMs) {
+        Map<String, Desktop> found = new LinkedHashMap<>();
+        if (hosts.isEmpty()) return new ArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(64);
+        try {
+            List<Callable<Desktop>> jobs = new ArrayList<>();
+            for (String h : hosts) jobs.add(() -> hello(h, port, 400));
+            for (Future<Desktop> f : pool.invokeAll(jobs, waitMs, TimeUnit.MILLISECONDS)) {
+                if (f.isCancelled()) continue;
+                try {
+                    Desktop d = f.get();
+                    if (d != null) found.put(d.id, d);
+                } catch (java.util.concurrent.ExecutionException ignored) {
+                    // that address just did not answer
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            pool.shutdownNow();
+        }
+        return new ArrayList<>(found.values());
     }
 
     // ---------------------------------------------------------------- HTTP (by hand: one request per connection)
@@ -239,9 +338,15 @@ public final class SyncClient {
 
     static Response request(String host, int port, String method, String path,
                             Map<String, String> headers, byte[] body) throws IOException {
+        return request(host, port, method, path, headers, body, 3000, 15000);
+    }
+
+    static Response request(String host, int port, String method, String path,
+                            Map<String, String> headers, byte[] body,
+                            int connectMs, int readMs) throws IOException {
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, port), 3000);
-            s.setSoTimeout(15000);
+            s.connect(new InetSocketAddress(host, port), connectMs);
+            s.setSoTimeout(readMs);
             StringBuilder h = new StringBuilder();
             h.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
             h.append("Host: ").append(host).append("\r\n");

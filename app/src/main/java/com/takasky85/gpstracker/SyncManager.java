@@ -197,7 +197,9 @@ final class SyncManager {
     /** Finds the paired computer again by its id and remembers where it is now. */
     private boolean relocate() {
         String want = prefs.getString("desk_id", "");
-        for (SyncClient.Desktop d : SyncClient.discover(2500)) {
+        List<SyncClient.Desktop> all = SyncClient.discover(2500);
+        if (all.isEmpty()) all = SyncClient.scan(4000);
+        for (SyncClient.Desktop d : all) {
             if (d.id.equals(want)) {
                 prefs.edit().putString("host", d.host).putInt("port", d.port).apply();
                 return true;

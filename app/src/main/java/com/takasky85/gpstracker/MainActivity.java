@@ -348,19 +348,22 @@ public class MainActivity extends Activity {
                 .show();
         new Thread(() -> {
             List<SyncClient.Desktop> found = SyncClient.discover(3000);
+            // The broadcast may be blocked: ask the addresses on this network one by one.
+            if (found.isEmpty()) found = SyncClient.scan(5000);
+            List<SyncClient.Desktop> result = found;
             ui.post(() -> {
                 if (!wait.isShowing()) return; // cancelled
                 wait.dismiss();
-                if (found.isEmpty()) {
+                if (result.isEmpty()) {
                     askAddress();
-                } else if (found.size() == 1) {
-                    askCode(found.get(0));
+                } else if (result.size() == 1) {
+                    askCode(result.get(0));
                 } else {
-                    String[] names = new String[found.size()];
-                    for (int i = 0; i < names.length; i++) names[i] = found.get(i).name;
+                    String[] names = new String[result.size()];
+                    for (int i = 0; i < names.length; i++) names[i] = result.get(i).name;
                     new AlertDialog.Builder(this)
                             .setTitle("Which computer?")
-                            .setItems(names, (d, which) -> askCode(found.get(which)))
+                            .setItems(names, (d, which) -> askCode(result.get(which)))
                             .setNegativeButton("Cancel", null)
                             .show();
                 }
@@ -375,8 +378,8 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Computer not found")
                 .setMessage("On the computer, open RustyMaps, press the Layers button and tick Phone sync. "
-                        + "Both must be on the same WiFi. You can also type the computer's address, "
-                        + "which RustyMaps shows there.")
+                        + "Both must be on the same WiFi, and Windows must allow RustyMaps on private networks. "
+                        + "You can also type the computer's address, which RustyMaps shows there.")
                 .setView(box)
                 .setPositiveButton("Try this address", (d, w) -> new Thread(() -> {
                     SyncClient.Desktop found = SyncClient.probe(box.getText().toString(), 2500);
