@@ -20,7 +20,9 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.text.InputType;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,6 +30,7 @@ import android.widget.Toast;
 
 import com.takasky85.gpstracker.core.LogRecord;
 import com.takasky85.gpstracker.core.Summary;
+import com.takasky85.gpstracker.core.SyncClient;
 import com.takasky85.gpstracker.core.TrackEngine;
 
 import java.io.IOException;
@@ -44,7 +47,8 @@ public class MainActivity extends Activity {
     private Store store;
     private SharedPreferences prefs;
     private TextView health, details;
-    private Button startStop, mark, interval, pause, battery;
+    private Button startStop, mark, interval, pause, battery, syncButton, unpair;
+    private TextView syncText;
     private int satellites = -1;
     private int intervalSeconds = 5, pauseMinutes = 3;
     private String folderText = "";
@@ -103,6 +107,15 @@ public class MainActivity extends Activity {
         });
         column.addView(details);
         button(column, "Share today's KML", v -> share());
+        syncButton = button(column, "", v -> syncClicked());
+        syncText = new TextView(this);
+        syncText.setTextSize(14);
+        syncText.setPadding(0, 0, 0, dp(8));
+        column.addView(syncText);
+        unpair = button(column, "Forget the paired computer", v -> {
+            SyncManager.get(this).forget();
+            toast("Sync turned off");
+        });
         button(column, "Choose data folder", v -> pickFolder());
         interval = button(column, "", v -> cycle("intervalSeconds", intervalSeconds, 1, 5, 15));
         pause = button(column, "", v -> cycle("pauseMinutes", pauseMinutes, 2, 3, 5, 10));
@@ -306,6 +319,97 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---- WiFi sync with the RustyMaps desktop app ----
+
+    private void syncClicked() {
+        SyncManager sync = SyncManager.get(this);
+        if (!store.ready()) {
+            toast("Choose a data folder first");
+            return;
+        }
+        if (!sync.paired()) {
+            findComputer();
+            return;
+        }
+        TrackerService s = TrackerService.running();
+        if (s != null) {
+            // bring today's KML up to date first
+            s.export(uri -> sync.syncNow(msg -> ui.post(() -> toast(msg))));
+        } else {
+            sync.syncNow(msg -> ui.post(() -> toast(msg)));
+        }
+        toast("Syncing…");
+    }
+
+    private void findComputer() {
+        AlertDialog wait = new AlertDialog.Builder(this)
+                .setMessage("Looking for RustyMaps on your WiFi…")
+                .setNegativeButton("Cancel", null)
+                .show();
+        new Thread(() -> {
+            List<SyncClient.Desktop> found = SyncClient.discover(3000);
+            ui.post(() -> {
+                if (!wait.isShowing()) return; // cancelled
+                wait.dismiss();
+                if (found.isEmpty()) {
+                    askAddress();
+                } else if (found.size() == 1) {
+                    askCode(found.get(0));
+                } else {
+                    String[] names = new String[found.size()];
+                    for (int i = 0; i < names.length; i++) names[i] = found.get(i).name;
+                    new AlertDialog.Builder(this)
+                            .setTitle("Which computer?")
+                            .setItems(names, (d, which) -> askCode(found.get(which)))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                }
+            });
+        }, "sync-find").start();
+    }
+
+    private void askAddress() {
+        EditText box = new EditText(this);
+        box.setHint("For example 192.168.1.20");
+        box.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        new AlertDialog.Builder(this)
+                .setTitle("Computer not found")
+                .setMessage("On the computer, open RustyMaps, press the Layers button and tick Phone sync. "
+                        + "Both must be on the same WiFi. You can also type the computer's address, "
+                        + "which RustyMaps shows there.")
+                .setView(box)
+                .setPositiveButton("Try this address", (d, w) -> new Thread(() -> {
+                    SyncClient.Desktop found = SyncClient.probe(box.getText().toString(), 2500);
+                    ui.post(() -> {
+                        if (found == null) toast("Nothing answered at that address");
+                        else askCode(found);
+                    });
+                }, "sync-probe").start())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void askCode(SyncClient.Desktop d) {
+        EditText box = new EditText(this);
+        box.setHint("ABCD-EFGH");
+        box.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new AlertDialog.Builder(this)
+                .setTitle("Pair with " + d.name)
+                .setMessage("On the computer press \"Pair a phone\" in the Layers panel. "
+                        + "Then type the code it shows.")
+                .setView(box)
+                .setPositiveButton("Pair", (dlg, w) -> {
+                    toast("Pairing…");
+                    SyncManager.get(this).pair(d, box.getText().toString(), msg -> ui.post(() -> {
+                        toast(msg);
+                        if (SyncManager.get(this).paired()) SyncManager.get(this).syncNow(null);
+                    }));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void send(Uri uri) {
         if (uri == null) {
             toast("No KML for today yet");
@@ -327,6 +431,12 @@ public class MainActivity extends Activity {
         boolean unrestricted = getSystemService(PowerManager.class)
                 .isIgnoringBatteryOptimizations(getPackageName());
         battery.setVisibility(unrestricted ? View.GONE : View.VISIBLE);
+        SyncManager sync = SyncManager.get(this);
+        boolean paired = sync.paired();
+        syncButton.setText(paired ? "Sync now" : "Set up sync with computer");
+        unpair.setVisibility(paired ? View.VISIBLE : View.GONE);
+        syncText.setText(!paired ? "Sends your tracks to RustyMaps on your computer over WiFi."
+                : "Paired with " + sync.desktopName() + (sync.status().isEmpty() ? "" : "\n" + sync.status()));
 
         StringBuilder t = new StringBuilder();
         if (!running) setHealth("Not tracking", Color.LTGRAY);

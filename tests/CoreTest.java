@@ -126,6 +126,15 @@ public class CoreTest {
         if (args.length > 0) {
             java.nio.file.Files.write(java.nio.file.Paths.get(args[0]), kml.getBytes("UTF-8"));
         }
+        // Phone sync: the same numbers as the desktop app's own tests, so the two stay compatible.
+        check(SyncClient.hex(SyncClient.hmac("key".getBytes("UTF-8"), "The quick brown fox jumps over the lazy dog".getBytes("UTF-8")))
+                .equals("f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"), "hmac vector");
+        check(SyncClient.hex(SyncClient.stretch("ABCDEFGH"))
+                .equals("1ffa4f650030e42437bf4788115135ed14e6bcf58499d2713c333205777fdd0f"), "stretch vector");
+        check(SyncClient.normalizeCode("abcd-ef gh").equals("ABCDEFGH"), "code typed loosely");
+        SyncClient.Desktop d = SyncClient.parseHere("192.168.1.5", "RMAPS1 HERE 47680 0011223344556677 JOHN PC");
+        check(d != null && d.port == 47680 && d.name.equals("JOHN PC") && d.id.equals("0011223344556677"), "answer parsed");
+        check(SyncClient.parseHere("x", "hello") == null && SyncClient.parseHere("x", "RMAPS1 HERE nope id") == null, "junk ignored");
         System.out.println("All " + checks + " checks passed");
     }
 }

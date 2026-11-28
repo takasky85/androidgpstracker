@@ -25,8 +25,18 @@ A small personal GPS logger for Android 8 and later. No map, no libraries, no Go
 - After 3 minutes still, or 5 minutes without a usable signal: GPS off.
   The motion sensor wakes it, with a check about every 5 minutes (Android may delay this).
 
+## Sync with the RustyMaps desktop app (WiFi)
+1. On the computer: open RustyMaps, press **Layers**, tick **Phone sync**, then **Pair a phone**. It shows a code.
+2. On the phone: tap **Set up sync with computer**. It finds the computer by itself (or ask for its address),
+   then type the code.
+3. After that, each day's KML is sent whenever it changes and the phone is on WiFi (at most every 3 minutes),
+   and **Sync now** sends it straight away. The computer keeps one copy per day and replaces it with newer ones.
+
+Files are signed with a key both sides make from the code, so only a paired phone can add tracks. They are not
+encrypted: use it on your own WiFi. The protocol is described at the top of `phonesync.rs` in the RustyMaps repo.
+
 ## Not done yet
-Flying and other modes, restart after reboot, Wi-Fi sync, street names on the desktop.
+Flying and other modes, restart after reboot, street names on the desktop.
 **For now a flight can be paused as "still" or "no signal".**
 
 ## Signing

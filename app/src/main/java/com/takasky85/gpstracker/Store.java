@@ -21,8 +21,10 @@ import java.io.OutputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
@@ -159,6 +161,42 @@ final class Store {
         }
         if (!existing.endsWith("\n")) append(name, "\n");
         return existing;
+    }
+
+    /** A day's KML file as it is in the folder. */
+    static final class KmlFile {
+        final String name;
+        final long size, modified;
+
+        KmlFile(String name, long size, long modified) {
+            this.name = name;
+            this.size = size;
+            this.modified = modified;
+        }
+    }
+
+    /** The daily track files (YYYY-MM-DD.kml) in the data folder. */
+    synchronized List<KmlFile> listKml() throws IOException {
+        Uri t = tree();
+        if (t == null) throw new IOException("No data folder chosen");
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                t, DocumentsContract.getTreeDocumentId(t));
+        String[] columns = {DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED};
+        List<KmlFile> out = new ArrayList<>();
+        try (Cursor c = resolver.query(children, columns, null, null, null)) {
+            if (c == null) throw new IOException("Cannot read the data folder");
+            while (c.moveToNext()) {
+                String name = c.getString(0);
+                if (name != null && name.matches("\\d{4}-\\d{2}-\\d{2}\\.kml")) {
+                    out.add(new KmlFile(name, c.getLong(1), c.getLong(2)));
+                }
+            }
+        } catch (RuntimeException e) {
+            throw new IOException("Cannot read the data folder", e);
+        }
+        return out;
     }
 
     synchronized Uri rebuildKml(String day) throws IOException {

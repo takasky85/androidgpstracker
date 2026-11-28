@@ -461,7 +461,10 @@ public class TrackerService extends Service {
     private Uri rebuild(String which) {
         saveUnsaved();
         try {
-            return store.rebuildKml(which);
+            Uri uri = store.rebuildKml(which);
+            // Keeps the paired computer's copy fresh (does nothing unless paired and on WiFi).
+            SyncManager.get(this).autoSoon();
+            return uri;
         } catch (IOException e) {
             store.logError("KML rebuild failed", e);
             return null;
