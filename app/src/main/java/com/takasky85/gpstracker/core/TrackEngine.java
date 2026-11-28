@@ -10,7 +10,8 @@ import java.util.List;
 public final class TrackEngine {
     public enum State { MOVING, PAUSED, PROBING }
 
-    public static final double KEEP_ACCURACY_M = 30;     // drawn on the track
+    public static final double KEEP_ACCURACY_M = 60;     // drawn on the track (between tall buildings most fixes are 30-60 m)
+    public static final double WEAK_SIGNAL_M = 30;       // worse than this is shown as a weak signal
     public static final double USABLE_ACCURACY_M = 60;   // good enough to judge movement
     public static final double MOVE_RADIUS_M = 25;
     public static final double MAX_SPEED_MPS = 340;      // faster than an airliner = bad fix

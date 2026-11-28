@@ -499,7 +499,7 @@ public class TrackerService extends Service {
             text = LogRecord.NO_SIGNAL.equals(s.pauseReason) ? "Paused (no signal)" : "Paused (still)";
         } else if (s.state == TrackEngine.State.PROBING) {
             text = "Checking for movement";
-        } else if (lastFix == null || lastFix.accuracy > TrackEngine.KEEP_ACCURACY_M) {
+        } else if (lastFix == null || lastFix.accuracy > TrackEngine.WEAK_SIGNAL_M) {
             text = "Weak signal";
         } else {
             text = "Tracking";

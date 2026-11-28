@@ -457,7 +457,7 @@ public class MainActivity extends Activity {
             } else if (s.state == TrackEngine.State.PROBING) {
                 setHealth("● Checking for movement", 0xFFFFD54F);
             } else if (age < 0 || age > s.intervalSeconds * 3 + 10
-                    || s.lastAccuracy > TrackEngine.KEEP_ACCURACY_M) {
+                    || s.lastAccuracy > TrackEngine.WEAK_SIGNAL_M) {
                 setHealth("● Weak signal", 0xFFFFD54F);
             } else {
                 setHealth("● Good", 0xFF69F0AE);

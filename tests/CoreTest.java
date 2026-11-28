@@ -38,10 +38,14 @@ public class CoreTest {
         save(e);
 
         // Bad accuracy and an impossible jump are logged but rejected.
-        e.onFix(fix(105, 147, 45));
+        e.onFix(fix(105, 147, 75));
         e.onFix(fix(110, 9000, 5));
         List<LogRecord> r = e.drain();
         check(count(r, LogRecord.Type.REJECT) == 2, "two rejects");
+        // A fix 45 m out (typical between tall buildings) is kept now (a separate engine, so the walk below is as before).
+        TrackEngine wide = new TrackEngine(180_000, 0);
+        wide.onFix(fix(0, 0, 45));
+        check(count(wide.drain(), LogRecord.Type.POINT) == 1, "a 45 m fix is kept");
         for (LogRecord x : r) log.append(x.toCsv()).append('\n');
 
         // Sit at 140 m with a few metres of drift: pauses after 3 minutes.
