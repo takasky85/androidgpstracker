@@ -67,7 +67,7 @@ public final class KmlBuilder {
 
         StringBuilder k = new StringBuilder();
         k.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-         .append("<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n<Document>\n<name>")
+         .append("<kml xmlns=\"http://www.opengis.net/kml/2.2\" xmlns:gx=\"http://www.google.com/kml/ext/2.2\">\n<Document>\n<name>")
          .append(escape(title)).append("</name>\n")
          .append("<Style id=\"track\"><LineStyle><color>ffff6600</color><width>4</width></LineStyle></Style>\n");
         int n = 0;
@@ -75,9 +75,11 @@ public final class KmlBuilder {
             LogRecord a = s.get(0), b = s.get(s.size() - 1);
             k.append("<Placemark><name>Track ").append(++n).append(' ').append(clock(a, a.timeMs))
              .append('-').append(clock(b, b.timeMs)).append("</name><styleUrl>#track</styleUrl>")
-             .append("<LineString><tessellate>1</tessellate><coordinates>\n");
-            for (LogRecord r : s) k.append(coord(r)).append('\n');
-            k.append("</coordinates></LineString></Placemark>\n");
+             .append("<gx:Track>\n");
+            // one time (UTC) for every point, so a viewer can replay the walk and work out speeds
+            for (LogRecord r : s) k.append("<when>").append(utc(r.timeMs)).append("</when>\n");
+            for (LogRecord r : s) k.append("<gx:coord>").append(coordSpaced(r)).append("</gx:coord>\n");
+            k.append("</gx:Track></Placemark>\n");
         }
         for (Stop s : stops) {
             String name = "Stop " + clock(s.from, s.from.timeMs)
@@ -99,6 +101,16 @@ public final class KmlBuilder {
     private static void point(StringBuilder k, String name, LogRecord r) {
         k.append("<Placemark><name>").append(escape(name)).append("</name><Point><coordinates>")
          .append(coord(r)).append("</coordinates></Point></Placemark>\n");
+    }
+
+    /** "2026-11-28T16:12:03Z": the moment in UTC, to the second. */
+    static String utc(long timeMs) {
+        return java.time.Instant.ofEpochSecond(Math.floorDiv(timeMs, 1000L)).toString();
+    }
+
+    /** The point as `gx:coord` wants it: longitude latitude [altitude], separated by spaces. */
+    private static String coordSpaced(LogRecord r) {
+        return coord(r).replace(',', ' ');
     }
 
     private static String coord(LogRecord r) {

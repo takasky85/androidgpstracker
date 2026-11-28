@@ -119,7 +119,8 @@ public class CoreTest {
         javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(new java.io.ByteArrayInputStream(kml.getBytes("UTF-8")));
         check(kml.contains("A &amp; &lt;B&gt;"), "escaped");
-        check(kml.split("<LineString>", -1).length - 1 == 3, "three segments");
+        check(kml.split("<gx:Track>", -1).length - 1 == 3, "three segments");
+        check(kml.contains("<when>20") && kml.contains("<gx:coord>-122"), "every point carries its time");
         check(kml.contains("<name>Stop "), "stop marker");
         check(kml.contains("Something's wrong"), "mark");
         check(!kml.contains("NaN"), "no NaN");

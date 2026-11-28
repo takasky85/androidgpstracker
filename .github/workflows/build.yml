@@ -20,6 +20,18 @@ jobs:
           cache: gradle
       - name: Test tracking logic
         run: sh tests/run.sh
+      # Optional: a repository secret SIGNING_KEYSTORE_BASE64 (base64 of a .keystore, password
+      # "android", alias androiddebugkey) gives every build the same key, so a new APK installs
+      # over the old one and keeps the pairing and the chosen folder. Without it, builds are signed
+      # with a throwaway key, as before.
+      - name: Signing key (if the secret is set)
+        env:
+          KEY_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            mkdir -p signing
+            echo "$KEY_B64" | base64 -d > signing/test.keystore
+          fi
       - name: Build APK
         run: sh ./gradlew --no-daemon assembleDebug
       - name: Name the download
