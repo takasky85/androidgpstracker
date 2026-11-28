@@ -1,0 +1,35 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Test tracking logic
+        run: sh tests/run.sh
+      - name: Build APK
+        run: sh ./gradlew --no-daemon assembleDebug
+      - name: Name the download
+        run: |
+          name="androidgpstracker$(TZ=America/Los_Angeles date +%y%m%d%H%M)"
+          mkdir out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/$name.apk"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: out/*.apk
+          if-no-files-found: error
